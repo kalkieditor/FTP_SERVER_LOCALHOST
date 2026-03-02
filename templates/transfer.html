@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ALTER EGO File Transfer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v=style_version) }}" />
+    <script defer src="{{ url_for('static', filename='app.js', v=script_version) }}"></script>
+  </head>
+  <body>
+    <div class="bg-orb orb-a"></div>
+    <div class="bg-orb orb-b"></div>
+
+    <main class="layout centered-layout">
+      <section class="card topbar reveal">
+        <div class="topbar-left">
+          <h2>ALTER EGO File Transfer</h2>
+          <p>Temporary transfer zone with automatic delete</p>
+        </div>
+        <div class="topbar-right">
+          <a class="btn tab" href="{{ url_for('index') }}">File Manager</a>
+          <a class="btn tab active" href="{{ url_for('transfer') }}">File Transfer</a>
+          <span class="user-chip">{{ current_user['username'] }} ({{ current_user['role'] }})</span>
+          {% if current_user['role'] == 'admin' %}
+            <a class="btn ghost" href="{{ url_for('admin') }}">Admin Console</a>
+          {% endif %}
+          <a class="btn danger" href="{{ url_for('logout') }}">Logout</a>
+        </div>
+      </section>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <section class="messages reveal">
+            {% for category, message in messages %}
+              <div class="msg {{ category }}">{{ message }}</div>
+            {% endfor %}
+          </section>
+        {% endif %}
+      {% endwith %}
+
+      <section class="card reveal">
+        <div class="manager-header">
+          <div class="server-box">
+            <span>Transfer from other computers</span>
+            <code id="server-url">http://{{ lan_ip }}:{{ port }}/transfer</code>
+            <button type="button" class="btn ghost" id="copy-server-url">Copy URL</button>
+          </div>
+
+          <div class="metrics compact-metrics">
+            <article class="metric"><h3>{{ transfer_stats.count }}</h3><p>Transfer Files</p></article>
+            <article class="metric"><h3>{{ transfer_stats.size }}</h3><p>Total Transfer Size</p></article>
+            <article class="metric"><h3>{{ max_upload }}</h3><p>Max Upload</p></article>
+            <article class="metric"><h3>3/7/10/15</h3><p>Auto-Delete Days</p></article>
+          </div>
+        </div>
+      </section>
+
+      <section class="card reveal explorer-main explorer-main-centered">
+        <div class="transfer-info-row">
+          <strong>Auto-delete:</strong>
+          <span>Files uploaded here are deleted automatically after selected days.</span>
+        </div>
+
+        <form id="upload-form" class="upload-inline" action="{{ url_for('transfer_upload') }}" method="post" enctype="multipart/form-data">
+          <label id="dropzone" class="dropzone inline" for="file-input">
+            <input id="file-input" class="file-input" type="file" name="files" multiple required />
+            <span class="drop-title">Drop transfer files or click</span>
+          </label>
+
+          <div class="transfer-upload-row">
+            <div class="field retention-field">
+              <label for="retention_days">Auto-delete after</label>
+              <select id="retention_days" name="retention_days">
+                {% for day in retention_options %}
+                  <option value="{{ day }}" {% if day == selected_retention %}selected{% endif %}>{{ day }} days</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="upload-actions">
+              <span class="file-count" id="file-count">No files selected</span>
+              <button type="submit" class="btn accent">Transfer Now</button>
+            </div>
+          </div>
+
+          <div class="progress-wrap" id="upload-progress-wrap" hidden>
+            <div class="progress-track"><div class="progress-bar" id="upload-progress-bar"></div></div>
+            <span id="upload-progress-text">0%</span>
+          </div>
+          <p class="upload-status" id="upload-status">Ready</p>
+        </form>
+
+        <div class="manager-filters">
+          <form method="get" class="filters">
+            <div class="field grow">
+              <label for="q">Search Transfer Files</label>
+              <input id="q" name="q" type="text" value="{{ search }}" placeholder="Search file name" />
+            </div>
+            <div class="filter-buttons">
+              <button type="submit" class="btn">Apply</button>
+              <a class="btn ghost" href="{{ url_for('transfer') }}">Reset</a>
+            </div>
+          </form>
+        </div>
+
+        {% if transfer_items %}
+          <div class="table-wrap">
+            <table class="manager-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Size</th>
+                  <th>Uploaded At</th>
+                  <th>Uploaded By</th>
+                  <th>Expires At</th>
+                  <th>Time Left</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in transfer_items %}
+                  <tr>
+                    <td>
+                      <div class="entry-name-cell">
+                        <span class="entry-icon file">FILE</span>
+                        <span class="entry-link plain">{{ item.name }}</span>
+                      </div>
+                    </td>
+                    <td>{{ item.size }}</td>
+                    <td>{{ item.uploaded_at }}</td>
+                    <td>{{ item.uploader }}</td>
+                    <td>{{ item.expires_at }}</td>
+                    <td>{{ item.left_label }}</td>
+                    <td>
+                      <div class="row-actions">
+                        <a class="btn tiny" href="{{ url_for('download', filename=item.rel_path) }}">Download</a>
+                        <form action="{{ url_for('transfer_delete', target=item.rel_path) }}" method="post" class="inline-form" onsubmit="return confirm('Delete this transfer file now?')">
+                          <button type="submit" class="btn tiny danger">Delete Now</button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="empty-state">
+            <h3>No transfer files</h3>
+            <p>Upload files above to start temporary transfer sharing.</p>
+          </div>
+        {% endif %}
+      </section>
+    </main>
+  </body>
+</html>

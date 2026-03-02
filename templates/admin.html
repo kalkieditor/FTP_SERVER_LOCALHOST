@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Admin | ALTER EGO LAN File Hub</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v=style_version) }}" />
+  </head>
+  <body>
+    <div class="bg-orb orb-a"></div>
+    <div class="bg-orb orb-b"></div>
+
+    <main class="layout">
+      <section class="card topbar reveal">
+        <div class="topbar-left">
+          <h2>Admin Console</h2>
+          <p>Main system control: users, access, transfer logs</p>
+        </div>
+        <div class="topbar-right">
+          <span class="user-chip">{{ current_user['username'] }} (admin)</span>
+          <a class="btn ghost" href="{{ url_for('index') }}">Dashboard</a>
+          <a class="btn danger" href="{{ url_for('logout') }}">Logout</a>
+        </div>
+      </section>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <section class="messages reveal">
+            {% for category, message in messages %}
+              <div class="msg {{ category }}">{{ message }}</div>
+            {% endfor %}
+          </section>
+        {% endif %}
+      {% endwith %}
+
+      <section class="card reveal">
+        <div class="panel-head">
+          <h2>System Metrics</h2>
+          <p>Live usage and security overview</p>
+        </div>
+
+        <div class="metrics admin-metrics">
+          <article class="metric">
+            <h3>{{ stats.total_users }}</h3>
+            <p>Total Users</p>
+          </article>
+          <article class="metric">
+            <h3>{{ stats.active_users }}</h3>
+            <p>Active Users</p>
+          </article>
+          <article class="metric">
+            <h3>{{ stats.transfers_today }}</h3>
+            <p>Transfers Today</p>
+          </article>
+          <article class="metric">
+            <h3>{{ stats.unique_users_today }}</h3>
+            <p>Users Transferring Today</p>
+          </article>
+          <article class="metric">
+            <h3>{{ stats.transfer_bytes_today }}</h3>
+            <p>Data Transferred Today</p>
+          </article>
+          <article class="metric">
+            <h3>{{ stats.failed_logins_today }}</h3>
+            <p>Failed Logins Today</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="card reveal">
+        <div class="panel-head">
+          <h2>Create User</h2>
+          <p>Add editor or admin account</p>
+        </div>
+
+        <form method="post" action="{{ url_for('admin_create_user') }}" class="admin-create-form">
+          <div class="field">
+            <label for="username">User ID</label>
+            <input id="username" name="username" type="text" placeholder="editor01" required />
+          </div>
+
+          <div class="field">
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" minlength="8" required />
+          </div>
+
+          <div class="field">
+            <label for="role">Role</label>
+            <select id="role" name="role">
+              <option value="user">User</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+
+          <button type="submit" class="btn">Create</button>
+        </form>
+      </section>
+
+      <section class="card reveal">
+        <div class="panel-head">
+          <h2>User Control</h2>
+          <p>Enable/disable users and reset passwords</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="mini-table">
+            <thead>
+              <tr>
+                <th>User ID</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Last Login</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for user in users %}
+                <tr>
+                  <td>{{ user['username'] }}</td>
+                  <td>{{ user['role'] }}</td>
+                  <td>
+                    <span class="status-pill {{ 'ok' if user['is_active'] else 'warn' }}">
+                      {{ 'Active' if user['is_active'] else 'Disabled' }}
+                    </span>
+                  </td>
+                  <td>{{ user['created_at'] }}</td>
+                  <td>{{ user['last_login'] or '-' }}</td>
+                  <td>
+                    <div class="admin-actions">
+                      <form method="post" action="{{ url_for('admin_toggle_user', user_id=user['id']) }}">
+                        <button type="submit" class="btn tiny ghost">
+                          {{ 'Disable' if user['is_active'] else 'Enable' }}
+                        </button>
+                      </form>
+                      <form method="post" action="{{ url_for('admin_reset_password', user_id=user['id']) }}" class="inline-reset">
+                        <input type="password" name="new_password" minlength="8" placeholder="New password" required />
+                        <button type="submit" class="btn tiny">Reset Password</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card reveal">
+        <div class="panel-head">
+          <h2>Transfer & Login Activity</h2>
+          <p>Latest 200 events with user and source IP</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="mini-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>User</th>
+                <th>Action</th>
+                <th>Target</th>
+                <th>Data</th>
+                <th>IP</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in activity %}
+                <tr>
+                  <td>{{ row['ts'] }}</td>
+                  <td>{{ row['username'] }}</td>
+                  <td>{{ row['action'] }}</td>
+                  <td>{{ row['target'] or '-' }}</td>
+                  <td>{% if row['bytes'] > 0 %}{{ (row['bytes'] / (1024 * 1024))|round(2) }} MB{% else %}-{% endif %}</td>
+                  <td>{{ row['ip'] }}</td>
+                  <td>
+                    <span class="status-pill {{ 'ok' if row['status'] == 'ok' else 'warn' }}">{{ row['status'] }}</span>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ALTER EGO File Manager</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v=style_version) }}" />
+    <script defer src="{{ url_for('static', filename='app.js', v=script_version) }}"></script>
+  </head>
+  <body>
+    <div class="bg-orb orb-a"></div>
+    <div class="bg-orb orb-b"></div>
+
+    <main class="layout centered-layout">
+      <section class="card topbar reveal">
+        <div class="topbar-left">
+          <h2>ALTER EGO File Manager</h2>
+          <p>Permanent storage manager (no auto-delete)</p>
+        </div>
+        <div class="topbar-right">
+          <a class="btn tab active" href="{{ url_for('index') if current_path == '' else url_for('index', path=current_path) }}">File Manager</a>
+          <a class="btn tab" href="{{ url_for('transfer') }}">File Transfer</a>
+          <span class="user-chip">{{ current_user['username'] }} ({{ current_user['role'] }})</span>
+          {% if current_user['role'] == 'admin' %}
+            <a class="btn ghost" href="{{ url_for('admin') }}">Admin Console</a>
+          {% endif %}
+          <a class="btn danger" href="{{ url_for('logout') }}">Logout</a>
+        </div>
+      </section>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <section class="messages reveal">
+            {% for category, message in messages %}
+              <div class="msg {{ category }}">{{ message }}</div>
+            {% endfor %}
+          </section>
+        {% endif %}
+      {% endwith %}
+
+      <section class="card reveal">
+        <div class="manager-header">
+          <div class="server-box">
+            <span>Open from other computers</span>
+            <code id="server-url">http://{{ lan_ip }}:{{ port }}</code>
+            <button type="button" class="btn ghost" id="copy-server-url">Copy URL</button>
+          </div>
+
+          <div class="metrics compact-metrics">
+            <article class="metric"><h3>{{ stats.total_folders }}</h3><p>Folders</p></article>
+            <article class="metric"><h3>{{ stats.total_files }}</h3><p>Files</p></article>
+            <article class="metric"><h3>{{ stats.total_size }}</h3><p>Total Size</p></article>
+            <article class="metric"><h3>{{ stats.disk_free }}</h3><p>Disk Free</p></article>
+          </div>
+        </div>
+      </section>
+
+      <section class="card reveal explorer-main explorer-main-centered finder-surface">
+        <div class="path-toolbar">
+          <div class="breadcrumbs">
+            {% for crumb in breadcrumbs %}
+              {% if loop.last %}
+                <span class="crumb current drop-dir" data-target-dir="{{ crumb.path }}">{{ crumb.name }}</span>
+              {% else %}
+                <a class="crumb drop-dir" data-target-dir="{{ crumb.path }}" href="{{ url_for('index') if crumb.path == '' else url_for('index', path=crumb.path) }}">{{ crumb.name }}</a>
+                <span class="crumb-sep">/</span>
+              {% endif %}
+            {% endfor %}
+          </div>
+
+          <div class="manager-actions">
+            {% if current_path != '' %}
+              <a class="btn ghost" href="{{ url_for('index') if parent_path == '' else url_for('index', path=parent_path) }}">Up</a>
+            {% else %}
+              <button class="btn ghost" type="button" disabled>Up</button>
+            {% endif %}
+            <a class="btn ghost" href="{{ url_for('index') if current_path == '' else url_for('index', path=current_path) }}">Refresh</a>
+          </div>
+        </div>
+
+        <form method="get" class="path-jump-form">
+          <label for="path-jump">Go to folder path</label>
+          <input id="path-jump" type="text" name="path" value="{{ current_path }}" placeholder="Projects/Cut01" />
+          <button class="btn" type="submit">Go</button>
+        </form>
+
+        <div class="quick-folders">
+          <span class="quick-title">Top folders:</span>
+          {% if top_folders %}
+            {% for folder in top_folders %}
+              <a class="chip {% if folder.active %}active{% endif %}" href="{{ url_for('index', path=folder.path) }}">{{ folder.name }}</a>
+            {% endfor %}
+          {% else %}
+            <span class="muted-note">No folders yet</span>
+          {% endif %}
+        </div>
+
+        {% if current_folders %}
+          <div class="quick-folders">
+            <span class="quick-title">Inside current:</span>
+            {% for folder in current_folders %}
+              <a class="chip" href="{{ url_for('index', path=folder.path) }}">{{ folder.name }}</a>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        <div class="manager-ops">
+          <form id="upload-form" class="upload-inline" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+            <input type="hidden" name="current_path" value="{{ current_path }}" />
+            <label id="dropzone" class="dropzone inline" for="file-input">
+              <input id="file-input" class="file-input" type="file" name="files" multiple required />
+              <span class="drop-title">Drop files or click</span>
+            </label>
+            <div class="upload-actions">
+              <span class="file-count" id="file-count">No files selected</span>
+              <button type="submit" class="btn">Upload Here</button>
+            </div>
+            <div class="progress-wrap" id="upload-progress-wrap" hidden>
+              <div class="progress-track"><div class="progress-bar" id="upload-progress-bar"></div></div>
+              <span id="upload-progress-text">0%</span>
+            </div>
+            <p class="upload-status" id="upload-status">Ready</p>
+          </form>
+        </div>
+
+        <div class="manager-filters">
+          <form method="get" class="filters">
+            <input type="hidden" name="path" value="{{ current_path }}" />
+
+            <div class="field grow">
+              <label for="q">Search in Current Folder</label>
+              <input id="q" name="q" type="text" value="{{ search }}" placeholder="Search file/folder name" />
+            </div>
+
+            <div class="field">
+              <label for="sort">Sort</label>
+              <select id="sort" name="sort">
+                <option value="name" {% if sort_by == 'name' %}selected{% endif %}>Name</option>
+                <option value="mtime" {% if sort_by == 'mtime' %}selected{% endif %}>Modified Time</option>
+                <option value="size" {% if sort_by == 'size' %}selected{% endif %}>Size</option>
+                <option value="type" {% if sort_by == 'type' %}selected{% endif %}>Type</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="order">Order</label>
+              <select id="order" name="order">
+                <option value="asc" {% if order == 'asc' %}selected{% endif %}>Ascending</option>
+                <option value="desc" {% if order == 'desc' %}selected{% endif %}>Descending</option>
+              </select>
+            </div>
+
+            <div class="filter-buttons">
+              <button type="submit" class="btn">Apply</button>
+              <a class="btn ghost" href="{{ url_for('index') if current_path == '' else url_for('index', path=current_path) }}">Reset</a>
+            </div>
+          </form>
+        </div>
+
+        <form id="bundle-form" action="{{ url_for('download_bundle') }}" method="post" class="bundle-row">
+          <input type="hidden" name="current_path" value="{{ current_path }}" />
+          <button type="submit" class="btn accent" id="bundle-btn" disabled>Download Selected ZIP</button>
+          <button type="button" class="btn ghost tiny" id="clear-selection">Clear Selection</button>
+          <span id="selected-count">0 selected</span>
+        </form>
+
+        <div class="finder-drop-note">
+          Drag any file/folder and drop it on a folder icon or breadcrumb to move.
+        </div>
+
+        {% if entries %}
+          <div
+            id="finder-grid"
+            class="finder-grid"
+            data-current-path="{{ current_path }}"
+            data-mkdir-url="{{ url_for('create_folder') }}"
+            data-upload-url="{{ url_for('upload') }}"
+          >
+            {% for entry in entries %}
+              <article
+                class="finder-item {% if entry.is_dir %}is-folder drop-target folder-color-{{ entry.folder_color }}{% else %}is-file{% endif %}"
+                draggable="true"
+                data-rel-path="{{ entry.rel_path }}"
+                data-name="{{ entry.name }}"
+                data-is-dir="{% if entry.is_dir %}1{% else %}0{% endif %}"
+                data-target-dir="{% if entry.is_dir %}{{ entry.rel_path }}{% else %}{% endif %}"
+                data-open-url="{{ entry.open_url }}"
+                data-download-url="{% if not entry.is_dir %}{{ url_for('download', filename=entry.rel_path) }}{% endif %}"
+                data-direct-link="{{ entry.download_url }}"
+                data-rename-url="{{ url_for('rename', target=entry.rel_path) }}"
+                data-delete-url="{% if entry.is_dir %}{{ url_for('delete_folder', target=entry.rel_path) }}{% else %}{{ url_for('delete', target=entry.rel_path) }}{% endif %}"
+                data-color-url="{% if entry.is_dir %}{{ url_for('set_folder_color', target=entry.rel_path) }}{% endif %}"
+                data-folder-color="{{ entry.folder_color }}"
+                data-return-path="{{ current_path }}"
+              >
+                <input class="row-select finder-select" type="checkbox" name="selected" value="{{ entry.rel_path }}" form="bundle-form" hidden />
+
+                <div class="finder-icon-wrap">
+                  {% if entry.is_dir %}
+                    <span class="folder-icon" aria-hidden="true">
+                      <span class="folder-tab"></span>
+                      <span class="folder-body"></span>
+                    </span>
+                  {% else %}
+                    <span class="file-icon" aria-hidden="true">
+                      <span class="file-fold"></span>
+                      <span class="file-ext">{{ entry.type[:4] }}</span>
+                    </span>
+                  {% endif %}
+                </div>
+
+                {% if entry.is_dir %}
+                  <a class="finder-name" href="{{ entry.open_url }}">{{ entry.name }}</a>
+                {% else %}
+                  <span class="finder-name">{{ entry.name }}</span>
+                {% endif %}
+
+                <div class="finder-meta">
+                  {% if entry.is_dir %}
+                    Folder
+                  {% else %}
+                    {{ entry.type }} • {{ entry.size }}
+                  {% endif %}
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="empty-state">
+            <h3>Folder is empty</h3>
+            <p>Create folder or upload files in this path.</p>
+          </div>
+        {% endif %}
+
+        <p class="upload-status" id="move-status"></p>
+      </section>
+    </main>
+
+    <div id="context-menu" class="context-menu" hidden>
+      <button type="button" class="context-item" data-cmd="open">Open</button>
+      <button type="button" class="context-item" data-cmd="download">Download</button>
+      <button type="button" class="context-item" data-cmd="copy-link">Copy Link</button>
+      <button type="button" class="context-item" data-cmd="upload">Upload Files</button>
+      <button type="button" class="context-item" data-cmd="new-folder">New Folder</button>
+      <button type="button" class="context-item" data-cmd="rename">Rename</button>
+      <button type="button" class="context-item danger" data-cmd="delete">Delete</button>
+      <div class="context-divider"></div>
+      <div class="context-color-block" data-role="folder-colors">
+        <p>Folder Color</p>
+        <div class="context-colors">
+          <button type="button" class="color-swatch color-blue" data-color="blue" title="Blue"></button>
+          <button type="button" class="color-swatch color-teal" data-color="teal" title="Teal"></button>
+          <button type="button" class="color-swatch color-green" data-color="green" title="Green"></button>
+          <button type="button" class="color-swatch color-orange" data-color="orange" title="Orange"></button>
+          <button type="button" class="color-swatch color-red" data-color="red" title="Red"></button>
+          <button type="button" class="color-swatch color-purple" data-color="purple" title="Purple"></button>
+          <button type="button" class="color-swatch color-pink" data-color="pink" title="Pink"></button>
+          <button type="button" class="color-swatch color-slate" data-color="slate" title="Slate"></button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
